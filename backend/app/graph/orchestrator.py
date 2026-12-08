@@ -5,6 +5,7 @@ from uuid import uuid4
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.competitor import CompetitorAgent
+from app.agents.evidence import EvidenceAgent
 from app.agents.financial import FinancialAgent
 from app.agents.news import NewsAgent
 from app.agents.technical import TechnicalAgent
@@ -73,12 +74,14 @@ class ResearchOrchestrator:
         news_agent: NewsAgent | None = None,
         technical_agent: TechnicalAgent | None = None,
         competitor_agent: CompetitorAgent | None = None,
+        evidence_agent: EvidenceAgent | None = None,
     ) -> None:
         self.data_layer = data_layer or DataLayerService()
         self.financial_agent = financial_agent or FinancialAgent()
         self.news_agent = news_agent or NewsAgent()
         self.technical_agent = technical_agent or TechnicalAgent()
         self.competitor_agent = competitor_agent or CompetitorAgent()
+        self.evidence_agent = evidence_agent or EvidenceAgent()
         self._graph = self._build_graph()
 
     def _build_graph(self):  # type: ignore[no-untyped-def]
@@ -89,6 +92,7 @@ class ResearchOrchestrator:
         builder.add_node("news_node", self._news_node)
         builder.add_node("technical_node", self._technical_node)
         builder.add_node("competitor_node", self._competitor_node)
+        builder.add_node("evidence_node", self._evidence_node)
         builder.add_node("validate_completeness", self._validate_completeness_node)
 
         builder.add_edge(START, "plan_and_fetch")
@@ -105,8 +109,9 @@ class ResearchOrchestrator:
         )
 
         for node_name in _TASK_TO_NODE.values():
-            builder.add_edge(node_name, "validate_completeness")
+            builder.add_edge(node_name, "evidence_node")
 
+        builder.add_edge("evidence_node", "validate_completeness")
         builder.add_edge("validate_completeness", END)
         return builder.compile()
 
@@ -322,6 +327,23 @@ class ResearchOrchestrator:
                 },
             }
 
+    async def _evidence_node(self, state: GraphState) -> dict:
+        norm = self.evidence_agent.normalize(
+            snapshot=state.get("snapshot"),
+            financial_findings=state.get("financial_findings", []),
+            news_findings=state.get("news_findings", []),
+            technical_findings=state.get("technical_findings", []),
+            competitor_findings=state.get("competitor_findings", []),
+        )
+        return {
+            "evidence": norm.evidence,
+            "evidence_summary": norm.summary,
+            "financial_findings": norm.financial_findings,
+            "news_findings": norm.news_findings,
+            "technical_findings": norm.technical_findings,
+            "competitor_findings": norm.competitor_findings,
+        }
+
     @staticmethod
     async def _validate_completeness_node(state: GraphState) -> dict:
         statuses = state.get("agent_statuses", {})
@@ -384,6 +406,8 @@ class ResearchOrchestrator:
             "news_findings": [],
             "technical_findings": [],
             "competitor_findings": [],
+            "evidence": [],
+            "evidence_summary": None,
             "agent_statuses": {},
             "errors": [],
             "created_at": datetime.now(UTC),

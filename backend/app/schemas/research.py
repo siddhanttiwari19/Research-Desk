@@ -11,6 +11,7 @@ from app.schemas.agents import (
     TechnicalAnalysisResult,
 )
 from app.schemas.data_layer import CompanyDataSnapshot
+from app.schemas.evidence import EvidenceItem, EvidenceSummary
 
 AgentTaskKey = Literal["financial", "news", "technical", "competitor"]
 
@@ -84,6 +85,9 @@ class ResearchState(BaseModel):
     news_findings: list[AgentFinding] = Field(default_factory=list)
     technical_findings: list[AgentFinding] = Field(default_factory=list)
     competitor_findings: list[AgentFinding] = Field(default_factory=list)
+
+    evidence: list[EvidenceItem] = Field(default_factory=list)
+    evidence_summary: EvidenceSummary | None = None
 
     agent_statuses: dict[str, AgentTaskStatus] = Field(default_factory=dict)
     completeness: CompletenessReport | None = None

@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.schemas.evidence import EvidenceItem, EvidenceSummary
 from app.schemas.research import (
     ResearchRequest,
     ResearchState,
@@ -45,3 +46,18 @@ async def get_research_run_status(
     if status is None:
         raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
     return status
+
+
+@router.get("/{run_id}/evidence")
+async def get_research_run_evidence(
+    run_id: str,
+    service: ResearchServiceDep,
+) -> dict[str, list[EvidenceItem] | EvidenceSummary | None]:
+    """Retrieve normalized evidence records and traceability summary for a research run."""
+    run = service.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
+    return {
+        "evidence": run.evidence,
+        "summary": run.evidence_summary,
+    }

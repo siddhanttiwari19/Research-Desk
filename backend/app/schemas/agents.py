@@ -22,6 +22,7 @@ class AgentFinding(BaseModel):
     source_url: str | None = None
     source_date: datetime | None = None
     confidence: float = Field(ge=0.0, le=1.0)
+    evidence_ids: list[str] = Field(default_factory=list)
 
 
 class FinancialAnalysisResult(BaseModel):
