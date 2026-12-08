@@ -11,6 +11,7 @@ from app.api.routes.health import router as health_router
 from app.api.routes.research import router as research_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.db.init_db import init_db
 from app.db.redis import close_redis_client
 from app.db.session import dispose_engine
 
@@ -20,6 +21,10 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Manage startup and shutdown resources."""
+    try:
+        await init_db()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Startup DB initialization skipped/deferred: %s", exc)
     yield
     await dispose_engine()
     await close_redis_client()
