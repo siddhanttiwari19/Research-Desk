@@ -10,6 +10,7 @@ from app.schemas.agents import (
     NewsAnalysisResult,
     TechnicalAnalysisResult,
 )
+from app.schemas.contradiction import Contradiction
 from app.schemas.data_layer import CompanyDataSnapshot
 from app.schemas.evidence import EvidenceItem, EvidenceSummary
 
@@ -88,6 +89,7 @@ class ResearchState(BaseModel):
 
     evidence: list[EvidenceItem] = Field(default_factory=list)
     evidence_summary: EvidenceSummary | None = None
+    contradictions: list[Contradiction] = Field(default_factory=list)
 
     agent_statuses: dict[str, AgentTaskStatus] = Field(default_factory=dict)
     completeness: CompletenessReport | None = None

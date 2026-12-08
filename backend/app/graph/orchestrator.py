@@ -5,6 +5,7 @@ from uuid import uuid4
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.competitor import CompetitorAgent
+from app.agents.contradiction import ContradictionAgent
 from app.agents.evidence import EvidenceAgent
 from app.agents.financial import FinancialAgent
 from app.agents.news import NewsAgent
@@ -75,6 +76,7 @@ class ResearchOrchestrator:
         technical_agent: TechnicalAgent | None = None,
         competitor_agent: CompetitorAgent | None = None,
         evidence_agent: EvidenceAgent | None = None,
+        contradiction_agent: ContradictionAgent | None = None,
     ) -> None:
         self.data_layer = data_layer or DataLayerService()
         self.financial_agent = financial_agent or FinancialAgent()
@@ -82,6 +84,7 @@ class ResearchOrchestrator:
         self.technical_agent = technical_agent or TechnicalAgent()
         self.competitor_agent = competitor_agent or CompetitorAgent()
         self.evidence_agent = evidence_agent or EvidenceAgent()
+        self.contradiction_agent = contradiction_agent or ContradictionAgent()
         self._graph = self._build_graph()
 
     def _build_graph(self):  # type: ignore[no-untyped-def]
@@ -93,6 +96,7 @@ class ResearchOrchestrator:
         builder.add_node("technical_node", self._technical_node)
         builder.add_node("competitor_node", self._competitor_node)
         builder.add_node("evidence_node", self._evidence_node)
+        builder.add_node("contradiction_node", self._contradiction_node)
         builder.add_node("validate_completeness", self._validate_completeness_node)
 
         builder.add_edge(START, "plan_and_fetch")
@@ -111,7 +115,8 @@ class ResearchOrchestrator:
         for node_name in _TASK_TO_NODE.values():
             builder.add_edge(node_name, "evidence_node")
 
-        builder.add_edge("evidence_node", "validate_completeness")
+        builder.add_edge("evidence_node", "contradiction_node")
+        builder.add_edge("contradiction_node", "validate_completeness")
         builder.add_edge("validate_completeness", END)
         return builder.compile()
 
@@ -344,6 +349,23 @@ class ResearchOrchestrator:
             "competitor_findings": norm.competitor_findings,
         }
 
+    async def _contradiction_node(self, state: GraphState) -> dict:
+        all_findings = (
+            list(state.get("financial_findings", []))
+            + list(state.get("news_findings", []))
+            + list(state.get("technical_findings", []))
+            + list(state.get("competitor_findings", []))
+        )
+        conflicts = await self.contradiction_agent.detect(
+            financial_result=state.get("financial_result"),
+            news_result=state.get("news_result"),
+            technical_result=state.get("technical_result"),
+            competitor_result=state.get("competitor_result"),
+            evidence=state.get("evidence", []),
+            all_findings=all_findings,
+        )
+        return {"contradictions": conflicts}
+
     @staticmethod
     async def _validate_completeness_node(state: GraphState) -> dict:
         statuses = state.get("agent_statuses", {})
@@ -408,6 +430,7 @@ class ResearchOrchestrator:
             "competitor_findings": [],
             "evidence": [],
             "evidence_summary": None,
+            "contradictions": [],
             "agent_statuses": {},
             "errors": [],
             "created_at": datetime.now(UTC),

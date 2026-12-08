@@ -9,6 +9,7 @@ from app.schemas.agents import (
     NewsAnalysisResult,
     TechnicalAnalysisResult,
 )
+from app.schemas.contradiction import Contradiction
 from app.schemas.data_layer import CompanyDataSnapshot
 from app.schemas.evidence import EvidenceItem, EvidenceSummary
 from app.schemas.research import (
@@ -52,6 +53,7 @@ class GraphState(TypedDict, total=False):
 
     evidence: list[EvidenceItem]
     evidence_summary: EvidenceSummary | None
+    contradictions: list[Contradiction]
 
     agent_statuses: Annotated[dict[str, AgentTaskStatus], _merge_statuses]
     completeness: CompletenessReport | None
@@ -82,6 +84,7 @@ def graph_state_to_research_state(state: GraphState) -> ResearchState:
         competitor_findings=state.get("competitor_findings", []),
         evidence=state.get("evidence", []),
         evidence_summary=state.get("evidence_summary"),
+        contradictions=state.get("contradictions", []),
         agent_statuses=state.get("agent_statuses", {}),
         completeness=state.get("completeness"),
         errors=state.get("errors", []),

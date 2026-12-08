@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.schemas.contradiction import Contradiction
 from app.schemas.evidence import EvidenceItem, EvidenceSummary
 from app.schemas.research import (
     ResearchRequest,
@@ -61,3 +62,15 @@ async def get_research_run_evidence(
         "evidence": run.evidence,
         "summary": run.evidence_summary,
     }
+
+
+@router.get("/{run_id}/contradictions", response_model=list[Contradiction])
+async def get_research_run_contradictions(
+    run_id: str,
+    service: ResearchServiceDep,
+) -> list[Contradiction]:
+    """Retrieve detected contradictions and unresolved conflicts for a research run."""
+    run = service.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
+    return run.contradictions
