@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.schemas.contradiction import Contradiction
 from app.schemas.debate import DebateResult
 from app.schemas.evidence import EvidenceItem, EvidenceSummary
+from app.schemas.report import ResearchReport
 from app.schemas.research import (
     ResearchRequest,
     ResearchState,
@@ -90,4 +91,27 @@ async def get_research_run_debate(
         bull_arguments=run.bull_arguments,
         bear_arguments=run.bear_arguments,
         judge_verdict=run.judge_verdict,
+    )
+
+
+@router.get("/{run_id}/report", response_model=ResearchReport)
+async def get_research_run_report(
+    run_id: str,
+    service: ResearchServiceDep,
+) -> ResearchReport:
+    """Retrieve final research thesis, risks, catalysts, and confidence breakdown."""
+    run = service.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
+    return ResearchReport(
+        research_run_id=run.research_run_id,
+        company_name=run.company_name,
+        ticker=run.ticker,
+        generated_at=run.completed_at or run.created_at,
+        risks=run.risks,
+        catalysts=run.catalysts,
+        thesis=run.thesis,
+        confidence=run.confidence,
+        judge_verdict=run.judge_verdict,
+        contradictions=run.contradictions,
     )

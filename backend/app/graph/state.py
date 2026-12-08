@@ -13,6 +13,7 @@ from app.schemas.contradiction import Contradiction
 from app.schemas.data_layer import CompanyDataSnapshot
 from app.schemas.debate import DebateArgument, JudgeVerdict
 from app.schemas.evidence import EvidenceItem, EvidenceSummary
+from app.schemas.report import Catalyst, ConfidenceBreakdown, ResearchThesis, RiskItem
 from app.schemas.research import (
     AgentTaskStatus,
     CompletenessReport,
@@ -60,6 +61,11 @@ class GraphState(TypedDict, total=False):
     bear_arguments: list[DebateArgument]
     judge_verdict: JudgeVerdict | None
 
+    risks: list[RiskItem]
+    catalysts: list[Catalyst]
+    thesis: ResearchThesis | None
+    confidence: ConfidenceBreakdown | None
+
     agent_statuses: Annotated[dict[str, AgentTaskStatus], _merge_statuses]
     completeness: CompletenessReport | None
     errors: Annotated[list[str], operator.add]
@@ -93,6 +99,10 @@ def graph_state_to_research_state(state: GraphState) -> ResearchState:
         bull_arguments=state.get("bull_arguments", []),
         bear_arguments=state.get("bear_arguments", []),
         judge_verdict=state.get("judge_verdict"),
+        risks=state.get("risks", []),
+        catalysts=state.get("catalysts", []),
+        thesis=state.get("thesis"),
+        confidence=state.get("confidence"),
         agent_statuses=state.get("agent_statuses", {}),
         completeness=state.get("completeness"),
         errors=state.get("errors", []),

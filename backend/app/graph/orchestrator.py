@@ -7,12 +7,15 @@ from langgraph.graph import END, START, StateGraph
 from app.agents.bear import BearAgent
 from app.agents.bull import BullAgent
 from app.agents.competitor import CompetitorAgent
+from app.agents.confidence import ConfidenceScorer
 from app.agents.contradiction import ContradictionAgent
 from app.agents.evidence import EvidenceAgent
 from app.agents.financial import FinancialAgent
 from app.agents.judge import JudgeAgent
 from app.agents.news import NewsAgent
+from app.agents.risk import RiskAgent
 from app.agents.technical import TechnicalAgent
+from app.agents.thesis import ThesisAgent
 from app.graph.state import GraphState, graph_state_to_research_state
 from app.schemas.research import (
     AgentTaskKey,
@@ -83,6 +86,9 @@ class ResearchOrchestrator:
         bull_agent: BullAgent | None = None,
         bear_agent: BearAgent | None = None,
         judge_agent: JudgeAgent | None = None,
+        risk_agent: RiskAgent | None = None,
+        thesis_agent: ThesisAgent | None = None,
+        confidence_scorer: ConfidenceScorer | None = None,
     ) -> None:
         self.data_layer = data_layer or DataLayerService()
         self.financial_agent = financial_agent or FinancialAgent()
@@ -94,6 +100,9 @@ class ResearchOrchestrator:
         self.bull_agent = bull_agent or BullAgent()
         self.bear_agent = bear_agent or BearAgent()
         self.judge_agent = judge_agent or JudgeAgent()
+        self.risk_agent = risk_agent or RiskAgent()
+        self.thesis_agent = thesis_agent or ThesisAgent()
+        self.confidence_scorer = confidence_scorer or ConfidenceScorer()
         self._graph = self._build_graph()
 
     def _build_graph(self):  # type: ignore[no-untyped-def]
@@ -109,7 +118,10 @@ class ResearchOrchestrator:
         builder.add_node("bull_node", self._bull_node)
         builder.add_node("bear_node", self._bear_node)
         builder.add_node("judge_node", self._judge_node)
+        builder.add_node("risk_node", self._risk_node)
+        builder.add_node("thesis_node", self._thesis_node)
         builder.add_node("validate_completeness", self._validate_completeness_node)
+        builder.add_node("confidence_node", self._confidence_node)
 
         builder.add_edge(START, "plan_and_fetch")
         builder.add_conditional_edges(
@@ -132,8 +144,11 @@ class ResearchOrchestrator:
         builder.add_edge("contradiction_node", "bear_node")
         builder.add_edge("bull_node", "judge_node")
         builder.add_edge("bear_node", "judge_node")
-        builder.add_edge("judge_node", "validate_completeness")
-        builder.add_edge("validate_completeness", END)
+        builder.add_edge("judge_node", "risk_node")
+        builder.add_edge("risk_node", "thesis_node")
+        builder.add_edge("thesis_node", "validate_completeness")
+        builder.add_edge("validate_completeness", "confidence_node")
+        builder.add_edge("confidence_node", END)
         return builder.compile()
 
     @staticmethod
@@ -418,6 +433,69 @@ class ResearchOrchestrator:
         )
         return {"judge_verdict": verdict}
 
+    async def _risk_node(self, state: GraphState) -> dict:
+        risks, catalysts = self.risk_agent.analyze(
+            company_name=state.get("company_name", ""),
+            ticker=state.get("ticker") or "",
+            financial_result=state.get("financial_result"),
+            news_result=state.get("news_result"),
+            technical_result=state.get("technical_result"),
+            competitor_result=state.get("competitor_result"),
+            contradictions=state.get("contradictions", []),
+            evidence=state.get("evidence", []),
+        )
+        return {"risks": risks, "catalysts": catalysts}
+
+    async def _thesis_node(self, state: GraphState) -> dict:
+        all_findings = (
+            list(state.get("financial_findings", []))
+            + list(state.get("news_findings", []))
+            + list(state.get("technical_findings", []))
+            + list(state.get("competitor_findings", []))
+        )
+        plan = state.get("plan")
+        horizon = plan.research_horizon if plan else "unspecified"
+        thesis = await self.thesis_agent.synthesize(
+            company_name=state.get("company_name", ""),
+            ticker=state.get("ticker") or "",
+            research_horizon=horizon,
+            financial_result=state.get("financial_result"),
+            news_result=state.get("news_result"),
+            technical_result=state.get("technical_result"),
+            competitor_result=state.get("competitor_result"),
+            evidence=state.get("evidence", []),
+            all_findings=all_findings,
+            contradictions=state.get("contradictions", []),
+            bull_arguments=state.get("bull_arguments", []),
+            bear_arguments=state.get("bear_arguments", []),
+            judge_verdict=state.get("judge_verdict"),
+            risks=state.get("risks", []),
+            catalysts=state.get("catalysts", []),
+        )
+        return {"thesis": thesis}
+
+    async def _confidence_node(self, state: GraphState) -> dict:
+        if state.get("snapshot") is None:
+            return {"confidence": None}
+        all_findings = (
+            list(state.get("financial_findings", []))
+            + list(state.get("news_findings", []))
+            + list(state.get("technical_findings", []))
+            + list(state.get("competitor_findings", []))
+        )
+        confidence = self.confidence_scorer.score(
+            completeness=state.get("completeness"),
+            evidence=state.get("evidence", []),
+            evidence_summary=state.get("evidence_summary"),
+            all_findings=all_findings,
+            financial_result=state.get("financial_result"),
+            news_result=state.get("news_result"),
+            technical_result=state.get("technical_result"),
+            competitor_result=state.get("competitor_result"),
+            contradictions=state.get("contradictions", []),
+        )
+        return {"confidence": confidence}
+
     @staticmethod
     async def _validate_completeness_node(state: GraphState) -> dict:
         statuses = state.get("agent_statuses", {})
@@ -486,6 +564,10 @@ class ResearchOrchestrator:
             "bull_arguments": [],
             "bear_arguments": [],
             "judge_verdict": None,
+            "risks": [],
+            "catalysts": [],
+            "thesis": None,
+            "confidence": None,
             "agent_statuses": {},
             "errors": [],
             "created_at": datetime.now(UTC),

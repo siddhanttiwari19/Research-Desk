@@ -14,6 +14,7 @@ from app.schemas.contradiction import Contradiction
 from app.schemas.data_layer import CompanyDataSnapshot
 from app.schemas.debate import DebateArgument, JudgeVerdict
 from app.schemas.evidence import EvidenceItem, EvidenceSummary
+from app.schemas.report import Catalyst, ConfidenceBreakdown, ResearchThesis, RiskItem
 
 AgentTaskKey = Literal["financial", "news", "technical", "competitor"]
 
@@ -95,6 +96,11 @@ class ResearchState(BaseModel):
     bull_arguments: list[DebateArgument] = Field(default_factory=list)
     bear_arguments: list[DebateArgument] = Field(default_factory=list)
     judge_verdict: JudgeVerdict | None = None
+
+    risks: list[RiskItem] = Field(default_factory=list)
+    catalysts: list[Catalyst] = Field(default_factory=list)
+    thesis: ResearchThesis | None = None
+    confidence: ConfidenceBreakdown | None = None
 
     agent_statuses: dict[str, AgentTaskStatus] = Field(default_factory=dict)
     completeness: CompletenessReport | None = None
