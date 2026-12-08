@@ -11,6 +11,7 @@ from app.schemas.agents import (
 )
 from app.schemas.contradiction import Contradiction
 from app.schemas.data_layer import CompanyDataSnapshot
+from app.schemas.debate import DebateArgument, JudgeVerdict
 from app.schemas.evidence import EvidenceItem, EvidenceSummary
 from app.schemas.research import (
     AgentTaskStatus,
@@ -55,6 +56,10 @@ class GraphState(TypedDict, total=False):
     evidence_summary: EvidenceSummary | None
     contradictions: list[Contradiction]
 
+    bull_arguments: list[DebateArgument]
+    bear_arguments: list[DebateArgument]
+    judge_verdict: JudgeVerdict | None
+
     agent_statuses: Annotated[dict[str, AgentTaskStatus], _merge_statuses]
     completeness: CompletenessReport | None
     errors: Annotated[list[str], operator.add]
@@ -85,6 +90,9 @@ def graph_state_to_research_state(state: GraphState) -> ResearchState:
         evidence=state.get("evidence", []),
         evidence_summary=state.get("evidence_summary"),
         contradictions=state.get("contradictions", []),
+        bull_arguments=state.get("bull_arguments", []),
+        bear_arguments=state.get("bear_arguments", []),
+        judge_verdict=state.get("judge_verdict"),
         agent_statuses=state.get("agent_statuses", {}),
         completeness=state.get("completeness"),
         errors=state.get("errors", []),

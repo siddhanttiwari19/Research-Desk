@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.schemas.contradiction import Contradiction
+from app.schemas.debate import DebateResult
 from app.schemas.evidence import EvidenceItem, EvidenceSummary
 from app.schemas.research import (
     ResearchRequest,
@@ -74,3 +75,19 @@ async def get_research_run_contradictions(
     if run is None:
         raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
     return run.contradictions
+
+
+@router.get("/{run_id}/debate", response_model=DebateResult)
+async def get_research_run_debate(
+    run_id: str,
+    service: ResearchServiceDep,
+) -> DebateResult:
+    """Retrieve Bull/Bear arguments and neutral Judge verdict for a research run."""
+    run = service.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
+    return DebateResult(
+        bull_arguments=run.bull_arguments,
+        bear_arguments=run.bear_arguments,
+        judge_verdict=run.judge_verdict,
+    )
