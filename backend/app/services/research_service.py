@@ -4,21 +4,27 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from app.graph.orchestrator import ResearchOrchestrator
+from app.schemas.memory import ResearchChangeReport, ResearchRunSummary
 from app.schemas.research import (
     ResearchRequest,
     ResearchState,
     ResearchStatusResponse,
 )
+from app.services.memory_service import ResearchMemoryService
 
 logger = logging.getLogger(__name__)
 
 
 class ResearchService:
-    """Manages execution and retrieval of multi-agent research runs."""
+    """Manages execution, persistence, history, and retrieval of research runs."""
 
-    def __init__(self, orchestrator: ResearchOrchestrator | None = None) -> None:
+    def __init__(
+        self,
+        orchestrator: ResearchOrchestrator | None = None,
+        memory: ResearchMemoryService | None = None,
+    ) -> None:
         self.orchestrator = orchestrator or ResearchOrchestrator()
-        self._runs: dict[str, ResearchState] = {}
+        self.memory = memory or ResearchMemoryService()
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
     async def start_research(self, request: ResearchRequest) -> ResearchState:
@@ -30,7 +36,7 @@ class ResearchService:
                 period=request.period,
                 run_id=run_id,
             )
-            self._runs[run_id] = state
+            await self.memory.save_run(state)
             return state
 
         initial = ResearchState(
@@ -41,7 +47,7 @@ class ResearchService:
             status="running",
             created_at=datetime.now(UTC),
         )
-        self._runs[run_id] = initial
+        await self.memory.save_run(initial)
 
         async def _run_bg() -> None:
             try:
@@ -51,27 +57,28 @@ class ResearchService:
                     period=request.period,
                     run_id=run_id,
                 )
-                self._runs[run_id] = final_state
+                await self.memory.save_run(final_state)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Background research run %s failed", run_id)
-                self._runs[run_id] = initial.model_copy(
+                failed_state = initial.model_copy(
                     update={
                         "status": "failed",
                         "errors": [str(exc)],
                         "completed_at": datetime.now(UTC),
                     }
                 )
+                await self.memory.save_run(failed_state)
             finally:
                 self._tasks.pop(run_id, None)
 
         self._tasks[run_id] = asyncio.create_task(_run_bg())
         return initial
 
-    def get_run(self, run_id: str) -> ResearchState | None:
-        return self._runs.get(run_id)
+    async def get_run(self, run_id: str) -> ResearchState | None:
+        return await self.memory.get_run(run_id)
 
-    def get_run_status(self, run_id: str) -> ResearchStatusResponse | None:
-        state = self._runs.get(run_id)
+    async def get_run_status(self, run_id: str) -> ResearchStatusResponse | None:
+        state = await self.memory.get_run(run_id)
         if state is None:
             return None
         return ResearchStatusResponse(
@@ -85,6 +92,18 @@ class ResearchService:
             created_at=state.created_at,
             completed_at=state.completed_at,
         )
+
+    async def get_run_changes(self, run_id: str) -> ResearchChangeReport | None:
+        current = await self.memory.get_run(run_id)
+        if current is None:
+            return None
+        previous = await self.memory.get_previous_run(current)
+        return self.memory.compare_runs(current=current, previous=previous)
+
+    async def get_company_history(
+        self, ticker: str, limit: int = 20
+    ) -> list[ResearchRunSummary]:
+        return await self.memory.get_company_history(ticker=ticker, limit=limit)
 
 
 _default_research_service: ResearchService | None = None

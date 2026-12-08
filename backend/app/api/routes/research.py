@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.schemas.contradiction import Contradiction
 from app.schemas.debate import DebateResult
 from app.schemas.evidence import EvidenceItem, EvidenceSummary
+from app.schemas.memory import ResearchChangeReport
 from app.schemas.report import ResearchReport
 from app.schemas.research import (
     ResearchRequest,
@@ -33,7 +34,7 @@ async def get_research_run(
     service: ResearchServiceDep,
 ) -> ResearchState:
     """Retrieve full structured state and agent results for a research run."""
-    run = service.get_run(run_id)
+    run = await service.get_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
     return run
@@ -45,7 +46,7 @@ async def get_research_run_status(
     service: ResearchServiceDep,
 ) -> ResearchStatusResponse:
     """Retrieve per-agent task statuses and completeness for a research run."""
-    status = service.get_run_status(run_id)
+    status = await service.get_run_status(run_id)
     if status is None:
         raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
     return status
@@ -57,7 +58,7 @@ async def get_research_run_evidence(
     service: ResearchServiceDep,
 ) -> dict[str, list[EvidenceItem] | EvidenceSummary | None]:
     """Retrieve normalized evidence records and traceability summary for a research run."""
-    run = service.get_run(run_id)
+    run = await service.get_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
     return {
@@ -72,7 +73,7 @@ async def get_research_run_contradictions(
     service: ResearchServiceDep,
 ) -> list[Contradiction]:
     """Retrieve detected contradictions and unresolved conflicts for a research run."""
-    run = service.get_run(run_id)
+    run = await service.get_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
     return run.contradictions
@@ -84,7 +85,7 @@ async def get_research_run_debate(
     service: ResearchServiceDep,
 ) -> DebateResult:
     """Retrieve Bull/Bear arguments and neutral Judge verdict for a research run."""
-    run = service.get_run(run_id)
+    run = await service.get_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
     return DebateResult(
@@ -100,7 +101,7 @@ async def get_research_run_report(
     service: ResearchServiceDep,
 ) -> ResearchReport:
     """Retrieve final research thesis, risks, catalysts, and confidence breakdown."""
-    run = service.get_run(run_id)
+    run = await service.get_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
     return ResearchReport(
@@ -115,3 +116,15 @@ async def get_research_run_report(
         judge_verdict=run.judge_verdict,
         contradictions=run.contradictions,
     )
+
+
+@router.get("/{run_id}/changes", response_model=ResearchChangeReport)
+async def get_research_run_changes(
+    run_id: str,
+    service: ResearchServiceDep,
+) -> ResearchChangeReport:
+    """Compare this research run against the previous run for the same company."""
+    report = await service.get_run_changes(run_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
+    return report

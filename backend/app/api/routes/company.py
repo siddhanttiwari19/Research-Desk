@@ -7,7 +7,9 @@ from app.schemas.data_layer import (
     CompanySearchResult,
     NewsArticleItem,
 )
+from app.schemas.memory import ResearchRunSummary
 from app.services.data_layer import CompanyNotFoundError, DataLayerService
+from app.services.research_service import ResearchService, get_research_service
 
 router = APIRouter(prefix="/api/company", tags=["company"])
 
@@ -18,6 +20,7 @@ def get_data_layer_service() -> DataLayerService:
 
 
 DataLayerDep = Annotated[DataLayerService, Depends(get_data_layer_service)]
+ResearchServiceDep = Annotated[ResearchService, Depends(get_research_service)]
 
 
 @router.get("/search", response_model=list[CompanySearchResult])
@@ -54,3 +57,13 @@ async def get_company_news(
 ) -> list[NewsArticleItem]:
     """Return deduplicated recent news articles for a ticker."""
     return await service.get_company_news(ticker=ticker, limit=limit)
+
+
+@router.get("/{ticker}/history", response_model=list[ResearchRunSummary])
+async def get_company_research_history(
+    ticker: str,
+    research_service: ResearchServiceDep,
+    limit: int = Query(20, ge=1, le=50),
+) -> list[ResearchRunSummary]:
+    """Return historical research runs for a ticker, newest first."""
+    return await research_service.get_company_history(ticker=ticker, limit=limit)
