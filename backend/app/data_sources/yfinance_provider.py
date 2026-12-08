@@ -59,8 +59,11 @@ class YahooFinanceProvider(CompanyLookupProvider, MarketDataProvider):
             return []
 
         def _run_search() -> list[dict[str, Any]]:
-            search = yf.Search(cleaned, max_results=limit)
-            return list(getattr(search, "quotes", []) or [])
+            try:
+                search = yf.Search(cleaned, max_results=limit)
+                return list(getattr(search, "quotes", []) or [])
+            except Exception:  # noqa: BLE001
+                return []
 
         quotes = await asyncio.to_thread(_run_search)
         results: list[CompanySearchResult] = []
@@ -80,6 +83,7 @@ class YahooFinanceProvider(CompanyLookupProvider, MarketDataProvider):
                     source_name=self.SOURCE_NAME,
                 )
             )
+        results.sort(key=lambda r: 0 if r.quote_type == "EQUITY" else 1)
         return results[:limit]
 
     async def get_company_profile(self, ticker: str) -> CompanyProfile | None:
@@ -88,8 +92,11 @@ class YahooFinanceProvider(CompanyLookupProvider, MarketDataProvider):
             return None
 
         def _fetch_info() -> dict[str, Any]:
-            tk = yf.Ticker(normalized_ticker)
-            return dict(tk.info or {})
+            try:
+                tk = yf.Ticker(normalized_ticker)
+                return dict(tk.info or {})
+            except Exception:  # noqa: BLE001
+                return {}
 
         info = await asyncio.to_thread(_fetch_info)
         name = info.get("longName") or info.get("shortName")

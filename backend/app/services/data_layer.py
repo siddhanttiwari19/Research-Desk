@@ -89,7 +89,7 @@ class DataLayerService:
                 )
                 return profile, False
 
-        search_results = await self.search_companies(cleaned, limit=3)
+        search_results = await self.search_companies(cleaned, limit=5)
         for result in search_results:
             profile = await self.lookup_provider.get_company_profile(result.ticker)
             if profile is not None:
@@ -100,6 +100,19 @@ class DataLayerService:
                     ttl_seconds=self.settings.cache_ttl_company,
                 )
                 return profile, False
+
+        if looks_like_ticker and "." not in cleaned:
+            for suffix in (".NS", ".BO"):
+                suffixed = f"{cleaned.upper()}{suffix}"
+                profile = await self.lookup_provider.get_company_profile(suffixed)
+                if profile is not None:
+                    cache_key = f"company:{profile.ticker.upper()}:profile"
+                    await self.cache.set_json(
+                        cache_key,
+                        profile.model_dump(mode="json"),
+                        ttl_seconds=self.settings.cache_ttl_company,
+                    )
+                    return profile, False
 
         raise CompanyNotFoundError(f"Could not find company or ticker matching '{cleaned}'.")
 

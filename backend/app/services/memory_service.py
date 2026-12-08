@@ -72,6 +72,8 @@ class ResearchMemoryService:
                     run_row.state_json = serialized
                     run_row.completed_at = state.completed_at
 
+                await session.flush()
+
                 for ev in state.evidence:
                     ev_row = Evidence(
                         company_id=company.id,

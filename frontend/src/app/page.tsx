@@ -80,10 +80,18 @@ export default function HomePage() {
     setError(null);
     try {
       const state = await startResearch(cleaned, period);
-      setResearch(state);
-      if (state.status === "failed" && state.errors.length > 0) {
-        setError(state.errors.join(" | "));
+      if (state.status === "failed") {
+        setResearch(null);
+        setChanges(null);
+        setHistory([]);
+        setError(
+          state.errors.length > 0
+            ? state.errors.join(" | ")
+            : "Could not complete research for the requested company."
+        );
+        return;
       }
+      setResearch(state);
       const [chg, hist] = await Promise.all([
         fetchResearchChanges(state.research_run_id).catch(() => null),
         state.ticker ? fetchCompanyHistory(state.ticker) : Promise.resolve([]),
