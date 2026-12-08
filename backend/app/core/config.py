@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     cache_ttl_news: int = 600
     cache_ttl_filings: int = 3600
 
+    langsmith_tracing: bool = False
+    langsmith_api_key: str = ""
+    langsmith_project: str = "the-research-desk"
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
