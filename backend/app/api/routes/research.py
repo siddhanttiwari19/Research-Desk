@@ -1,0 +1,47 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from app.schemas.research import (
+    ResearchRequest,
+    ResearchState,
+    ResearchStatusResponse,
+)
+from app.services.research_service import ResearchService, get_research_service
+
+router = APIRouter(prefix="/api/research", tags=["research"])
+
+ResearchServiceDep = Annotated[ResearchService, Depends(get_research_service)]
+
+
+@router.post("", response_model=ResearchState)
+async def create_research_run(
+    payload: ResearchRequest,
+    service: ResearchServiceDep,
+) -> ResearchState:
+    """Trigger a new multi-agent research run."""
+    return await service.start_research(payload)
+
+
+@router.get("/{run_id}", response_model=ResearchState)
+async def get_research_run(
+    run_id: str,
+    service: ResearchServiceDep,
+) -> ResearchState:
+    """Retrieve full structured state and agent results for a research run."""
+    run = service.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
+    return run
+
+
+@router.get("/{run_id}/status", response_model=ResearchStatusResponse)
+async def get_research_run_status(
+    run_id: str,
+    service: ResearchServiceDep,
+) -> ResearchStatusResponse:
+    """Retrieve per-agent task statuses and completeness for a research run."""
+    status = service.get_run_status(run_id)
+    if status is None:
+        raise HTTPException(status_code=404, detail=f"Research run '{run_id}' not found.")
+    return status
