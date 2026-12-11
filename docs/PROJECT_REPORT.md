@@ -265,7 +265,8 @@ Build `backend/Dockerfile` and `frontend/Dockerfile` via `docker compose up --bu
 ## Exploring the Application
 
 ### Home Page
-![Home Page](screenshots/home_input.jpg)
+![Home Page]<img width="1968" height="1120" alt="Screenshot 2026-12-11 234322" src="https://github.com/user-attachments/assets/dcbb48c7-514d-40a2-8607-56cceb771406" />
+
 *The Research Desk landing view showing the search bar, period selector, Demo button, and active LLM badge.*
 
 The user sees a clean midnight-navy workspace with a search input, timeframe selector (`1mo`–`1y`), **Run Research** button, **Demo: Reliance** preset, and an indicator showing whether the LLM layer is active.
@@ -274,7 +275,8 @@ The user sees a clean midnight-navy workspace with a search input, timeframe sel
 Users enter any company name (e.g., `Reliance Industries`), stock ticker (e.g., `RELIANCE.NS`, `TCS`, `AAPL`), or natural-language research question. While the LangGraph orchestrator fetches live data and runs specialist agents in parallel, a loading indicator informs the user that the multi-agent investigation is in progress.
 
 ### Results Section — Overview & Confidence
-![Results Overview](screenshots/results_overview.jpg)
+![Results Overview]<img width="1178" height="1230" alt="Screenshot 2026-12-11 234430" src="https://github.com/user-attachments/assets/bfffae46-c6b4-48d2-ba1a-55abdbd34943" />
+
 *Company KPI header, Price Trajectory chart, and Research Confidence breakdown for Reliance Industries (`RELIANCE.NS`).*
 
 Once complete, the dashboard displays:
