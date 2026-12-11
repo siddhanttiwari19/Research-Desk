@@ -3,6 +3,7 @@ import math
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
 import pandas as pd
 import yfinance as yf
 
@@ -14,6 +15,14 @@ from app.schemas.data_layer import (
     MarketDataBundle,
     PriceBar,
 )
+
+_BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json",
+}
 
 
 def _safe_float(value: Any) -> float | None:
@@ -53,6 +62,54 @@ class YahooFinanceProvider(CompanyLookupProvider, MarketDataProvider):
     def _quote_url(ticker: str) -> str:
         return f"https://finance.yahoo.com/quote/{ticker}"
 
+    async def _fetch_chart_fallback(
+        self, ticker: str, range_str: str = "6mo"
+    ) -> tuple[dict[str, Any], list[PriceBar]]:
+        """Direct Yahoo v8 chart fallback when yfinance crumb/info is blocked on cloud IPs."""
+        for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+            url = f"https://{host}/v8/finance/chart/{ticker}"
+            try:
+                async with httpx.AsyncClient(timeout=8.0, headers=_BROWSER_HEADERS) as client:
+                    resp = await client.get(url, params={"range": range_str, "interval": "1d"})
+                    if resp.status_code != 200:
+                        continue
+                    payload = resp.json()
+                result_list = (payload.get("chart") or {}).get("result") or []
+                if not result_list:
+                    continue
+                res = result_list[0]
+                meta = dict(res.get("meta") or {})
+                timestamps = res.get("timestamp") or []
+                quote = ((res.get("indicators") or {}).get("quote") or [{}])[0]
+                opens = quote.get("open") or []
+                highs = quote.get("high") or []
+                lows = quote.get("low") or []
+                closes = quote.get("close") or []
+                volumes = quote.get("volume") or []
+
+                bars: list[PriceBar] = []
+                for idx, ts in enumerate(timestamps):
+                    o = _safe_float(opens[idx] if idx < len(opens) else None)
+                    h = _safe_float(highs[idx] if idx < len(highs) else None)
+                    l_val = _safe_float(lows[idx] if idx < len(lows) else None)
+                    c = _safe_float(closes[idx] if idx < len(closes) else None)
+                    if None in (o, h, l_val, c):
+                        continue
+                    bars.append(
+                        PriceBar(
+                            date=datetime.fromtimestamp(int(ts), tz=UTC),
+                            open=o,  # type: ignore[arg-type]
+                            high=h,  # type: ignore[arg-type]
+                            low=l_val,  # type: ignore[arg-type]
+                            close=c,  # type: ignore[arg-type]
+                            volume=_safe_float(volumes[idx] if idx < len(volumes) else None),
+                        )
+                    )
+                return meta, bars
+            except Exception:  # noqa: BLE001
+                continue
+        return {}, []
+
     async def search_companies(self, query: str, limit: int = 8) -> list[CompanySearchResult]:
         cleaned = query.strip()
         if not cleaned:
@@ -66,6 +123,18 @@ class YahooFinanceProvider(CompanyLookupProvider, MarketDataProvider):
                 return []
 
         quotes = await asyncio.to_thread(_run_search)
+        if not quotes:
+            try:
+                async with httpx.AsyncClient(timeout=8.0, headers=_BROWSER_HEADERS) as client:
+                    resp = await client.get(
+                        "https://query2.finance.yahoo.com/v1/finance/search",
+                        params={"q": cleaned, "quotesCount": limit, "newsCount": 0},
+                    )
+                    if resp.status_code == 200:
+                        quotes = list(resp.json().get("quotes") or [])
+            except Exception:  # noqa: BLE001
+                quotes = []
+
         results: list[CompanySearchResult] = []
         for item in quotes:
             symbol = item.get("symbol")
@@ -105,7 +174,18 @@ class YahooFinanceProvider(CompanyLookupProvider, MarketDataProvider):
             for k in ("currentPrice", "regularMarketPrice", "previousClose", "marketCap")
         )
         if not name and not has_market_signal:
-            return None
+            meta, bars = await self._fetch_chart_fallback(normalized_ticker, range_str="5d")
+            if not meta and not bars:
+                return None
+            return CompanyProfile(
+                ticker=str(meta.get("symbol") or normalized_ticker),
+                name=str(meta.get("longName") or meta.get("shortName") or normalized_ticker),
+                exchange=meta.get("fullExchangeName") or meta.get("exchangeName"),
+                currency=meta.get("currency"),
+                source_name=self.SOURCE_NAME,
+                source_url=self._quote_url(normalized_ticker),
+                retrieved_at=datetime.now(UTC),
+            )
 
         return CompanyProfile(
             ticker=info.get("symbol") or normalized_ticker,
@@ -131,21 +211,45 @@ class YahooFinanceProvider(CompanyLookupProvider, MarketDataProvider):
             dict[str, Any], pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame
         ]:
             tk = yf.Ticker(normalized_ticker)
-            info = dict(tk.info or {})
-            hist = tk.history(period=period, interval="1d")
-            income_stmt = tk.income_stmt
-            balance_sheet = tk.balance_sheet
-            cashflow = tk.cashflow
+            try:
+                info = dict(tk.info or {})
+            except Exception:  # noqa: BLE001
+                info = {}
+            try:
+                hist = tk.history(period=period, interval="1d")
+            except Exception:  # noqa: BLE001
+                hist = pd.DataFrame()
+            try:
+                income_stmt = tk.income_stmt
+                balance_sheet = tk.balance_sheet
+                cashflow = tk.cashflow
+            except Exception:  # noqa: BLE001
+                income_stmt = pd.DataFrame()
+                balance_sheet = pd.DataFrame()
+                cashflow = pd.DataFrame()
             return info, hist, income_stmt, balance_sheet, cashflow
 
         info, hist, income_stmt, balance_sheet, cashflow = await asyncio.to_thread(_fetch_all)
         retrieved_at = datetime.now(UTC)
 
+        chart_meta: dict[str, Any] = {}
+        chart_bars: list[PriceBar] = []
+        if hist is None or hist.empty or not info:
+            chart_meta, chart_bars = await self._fetch_chart_fallback(
+                normalized_ticker, range_str=period
+            )
+
         current_price = _safe_float(
-            info.get("currentPrice") or info.get("regularMarketPrice")
+            info.get("currentPrice")
+            or info.get("regularMarketPrice")
+            or chart_meta.get("regularMarketPrice")
+            or (chart_bars[-1].close if chart_bars else None)
         )
         previous_close = _safe_float(
-            info.get("previousClose") or info.get("regularMarketPreviousClose")
+            info.get("previousClose")
+            or info.get("regularMarketPreviousClose")
+            or chart_meta.get("chartPreviousClose")
+            or (chart_bars[-2].close if len(chart_bars) >= 2 else None)
         )
         day_change_percent: float | None = None
         if current_price is not None and previous_close not in (None, 0):
@@ -153,7 +257,7 @@ class YahooFinanceProvider(CompanyLookupProvider, MarketDataProvider):
                 ((current_price - previous_close) / previous_close) * 100.0, 4
             )
 
-        currency = info.get("currency")
+        currency = info.get("currency") or chart_meta.get("currency")
         ttm_snapshot = FinancialStatementSnapshot(
             period="TTM / Latest Quote",
             revenue=_safe_float(info.get("totalRevenue")),
@@ -239,6 +343,8 @@ class YahooFinanceProvider(CompanyLookupProvider, MarketDataProvider):
                         volume=_safe_float(row.get("Volume")),
                     )
                 )
+        if not price_history and chart_bars:
+            price_history = chart_bars
 
         missing_fields: list[str] = []
         for field_name, val in (

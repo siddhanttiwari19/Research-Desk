@@ -1,9 +1,11 @@
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pandas as pd
 import pytest
 
 from app.data_sources.news_provider import _deduplicate_articles
+from app.data_sources.yfinance_provider import YahooFinanceProvider
 from app.schemas.data_layer import (
     CompanyProfile,
     CompanySearchResult,
@@ -160,3 +162,62 @@ def test_filing_item_schema_validation() -> None:
         retrieved_at=datetime.now(UTC),
     )
     assert filing.form_type == "10-K"
+
+
+@pytest.mark.asyncio
+async def test_yfinance_provider_falls_back_to_chart_when_info_blocked() -> None:
+    provider = YahooFinanceProvider()
+    mock_ticker = MagicMock()
+    mock_ticker.info = {}
+    mock_ticker.history.return_value = pd.DataFrame()
+    mock_ticker.income_stmt = pd.DataFrame()
+    mock_ticker.balance_sheet = pd.DataFrame()
+    mock_ticker.cashflow = pd.DataFrame()
+
+    chart_payload = {
+        "chart": {
+            "result": [
+                {
+                    "meta": {
+                        "symbol": "RELIANCE.NS",
+                        "longName": "Reliance Industries Limited",
+                        "exchangeName": "NSI",
+                        "currency": "INR",
+                        "regularMarketPrice": 1327.1,
+                        "chartPreviousClose": 1310.0,
+                    },
+                    "timestamp": [1765000000, 1765086400],
+                    "indicators": {
+                        "quote": [
+                            {
+                                "open": [1312.0, 1320.0],
+                                "high": [1325.0, 1330.0],
+                                "low": [1308.0, 1318.0],
+                                "close": [1318.0, 1327.1],
+                                "volume": [1000000, 1200000],
+                            }
+                        ]
+                    },
+                }
+            ]
+        }
+    }
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = chart_payload
+    mock_http = AsyncMock()
+    mock_http.__aenter__.return_value = mock_http
+    mock_http.get.return_value = mock_resp
+
+    with (
+        patch("app.data_sources.yfinance_provider.yf.Ticker", return_value=mock_ticker),
+        patch("app.data_sources.yfinance_provider.httpx.AsyncClient", return_value=mock_http),
+    ):
+        profile = await provider.get_company_profile("RELIANCE.NS")
+        market = await provider.get_market_data("RELIANCE.NS", period="1mo")
+
+    assert profile is not None
+    assert profile.ticker == "RELIANCE.NS"
+    assert profile.name == "Reliance Industries Limited"
+    assert market.current_price == 1327.1
+    assert len(market.price_history) == 2
