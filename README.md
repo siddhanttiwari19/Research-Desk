@@ -101,3 +101,18 @@ npm run build
 1. Provision managed **PostgreSQL** (with `pgvector` enabled) and **Redis**.
 2. Deploy `backend/Dockerfile` as a web service on port `8000` with `.env` variables (`DATABASE_URL`, `REDIS_URL`, `OPENAI_API_KEY`, `CORS_ORIGINS`).
 3. Deploy `frontend/Dockerfile` as a web service on port `3000` with build arg/env `NEXT_PUBLIC_API_BASE_URL` pointing to the deployed backend URL.
+
+## Streamlit Deployment (Local & Streamlit Community Cloud)
+
+Run locally:
+```powershell
+backend\.venv\Scripts\streamlit.exe run streamlit_app.py
+```
+
+Deploy on [Streamlit Community Cloud](https://share.streamlit.io):
+1. Connect repository `siddhanttiwari19/Research-Desk` (branch `main`).
+2. Set **Main file path** to `streamlit_app.py` (dependencies are read from `requirements.txt`).
+3. In **App Settings → Secrets**, add:
+   ```toml
+   OPENAI_API_KEY = "sk-your-openai-key"
+   ```
