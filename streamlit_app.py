@@ -43,6 +43,10 @@ st.set_page_config(
 st.markdown(
     """
     <style>
+    .block-container {
+        padding-top: 2.8rem !important;
+        max-width: 1280px;
+    }
     .stApp {
         background-color: #0b0d18;
         background-image:
@@ -52,13 +56,20 @@ st.markdown(
     .rd-card {
         background: linear-gradient(180deg, rgba(22, 26, 48, 0.96) 0%, rgba(16, 19, 36, 0.98) 100%);
         border: 1px solid rgba(148, 163, 184, 0.12);
-        border-radius: 14px;
-        padding: 16px 18px;
-        margin-bottom: 12px;
+        border-radius: 16px;
+        padding: 18px 20px;
+        margin-bottom: 14px;
+        box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.65);
+    }
+    .rd-inset {
+        background-color: rgba(11, 14, 27, 0.72);
+        border: 1px solid rgba(148, 163, 184, 0.08);
+        border-radius: 12px;
+        padding: 12px 14px;
     }
     .rd-badge {
         display: inline-block;
-        padding: 2px 8px;
+        padding: 3px 10px;
         border-radius: 9999px;
         font-size: 11px;
         font-weight: 600;
@@ -211,13 +222,66 @@ else:
         state.judge_verdict.stronger_side.upper() if state.judge_verdict else "—",
     )
 
-    # Top Charts Row
-    chart_col, conf_col = st.columns([1.35, 1])
+    # Top Bento Row: Reference-style Gradient Pill Bars + Price Trajectory
+    total_ev = len(state.evidence)
+    total_risks_conflicts = len(state.contradictions) + len(state.risks)
+    total_open = len(state.thesis.open_questions) if state.thesis else 0
+    done_agents = len(state.completeness.completed_agents) if state.completeness else 0
+    all_agents = max(1, len(state.agent_statuses) or 4)
+
+    ev_pct = min(100, max(15, round((done_agents / all_agents) * 100)))
+    risk_pct = min(100, max(12, total_risks_conflicts * 10))
+    open_pct = min(100, max(10, total_open * 16))
+
+    pipe_col, chart_col = st.columns([1, 1.35])
+    with pipe_col:
+        st.markdown(
+            f"""
+            <div class="rd-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
+                <span style="font-size:15px;font-weight:600;color:#fff;">Research Pipeline</span>
+                <span style="font-size:12px;color:#94a3b8;">Agents: <strong style="color:#e2e8f0;">{done_agents}/{all_agents}</strong></span>
+              </div>
+              <div style="display:grid;grid-template-columns:115px 1fr 28px;align-items:center;gap:10px;margin-bottom:16px;">
+                <span style="font-size:12px;color:#cbd5e1;">● Evidence</span>
+                <div style="height:22px;border-radius:9999px;background:#1b2038;padding:3px;">
+                  <div style="width:{ev_pct}%;height:100%;border-radius:9999px;background:linear-gradient(90deg,#4f46e5 0%,#3b82f6 55%,#38bdf8 100%);box-shadow:0 0 14px rgba(56,189,248,0.35);display:flex;justify-content:flex-end;align-items:center;padding-right:4px;">
+                    <span style="width:9px;height:9px;border-radius:9999px;background:#fff;"></span>
+                  </div>
+                </div>
+                <span style="font-size:12px;font-weight:600;color:#e2e8f0;text-align:right;">{total_ev}</span>
+              </div>
+              <div style="display:grid;grid-template-columns:115px 1fr 28px;align-items:center;gap:10px;margin-bottom:16px;">
+                <span style="font-size:12px;color:#cbd5e1;">● Risks &amp; Conflicts</span>
+                <div style="height:22px;border-radius:9999px;background:#1b2038;padding:3px;">
+                  <div style="width:{risk_pct}%;height:100%;border-radius:9999px;background:linear-gradient(90deg,#7c3aed 0%,#c026d3 60%,#e879f9 100%);box-shadow:0 0 14px rgba(217,70,239,0.35);display:flex;justify-content:flex-end;align-items:center;padding-right:4px;">
+                    <span style="width:9px;height:9px;border-radius:9999px;background:#fff;"></span>
+                  </div>
+                </div>
+                <span style="font-size:12px;font-weight:600;color:#e2e8f0;text-align:right;">{total_risks_conflicts}</span>
+              </div>
+              <div style="display:grid;grid-template-columns:115px 1fr 28px;align-items:center;gap:10px;">
+                <span style="font-size:12px;color:#cbd5e1;">● Open Questions</span>
+                <div style="height:22px;border-radius:9999px;background:#1b2038;padding:3px;">
+                  <div style="width:{open_pct}%;height:100%;border-radius:9999px;background:linear-gradient(90deg,#ea580c 0%,#f59e0b 60%,#fbbf24 100%);box-shadow:0 0 14px rgba(245,158,11,0.35);display:flex;justify-content:flex-end;align-items:center;padding-right:4px;">
+                    <span style="width:9px;height:9px;border-radius:9999px;background:#fff;"></span>
+                  </div>
+                </div>
+                <span style="font-size:12px;font-weight:600;color:#e2e8f0;text-align:right;">{total_open}</span>
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
     with chart_col:
         st.markdown(f"**Price Trajectory ({state.period.upper()})**")
         if market and market.price_history:
-            dates = [b.date.strftime("%Y-%m-%d") for b in market.price_history]
-            closes = [round(b.close, 2) for b in market.price_history]
+            bars = market.price_history
+            step = max(1, len(bars) // 10)
+            dates = [b.date.strftime("%Y-%m-%d") for b in bars]
+            closes = [round(b.close, 2) for b in bars]
+            dot_sizes = [6 if (i % step == 0 or i == len(bars) - 1) else 0 for i in range(len(bars))]
             fig = go.Figure(
                 go.Scatter(
                     x=dates,
@@ -225,7 +289,7 @@ else:
                     mode="lines+markers",
                     line={"color": "#7dd3fc", "width": 2.5},
                     marker={
-                        "size": 4,
+                        "size": dot_sizes,
                         "color": "#ffffff",
                         "line": {"color": "#38bdf8", "width": 1.5},
                     },
@@ -234,40 +298,51 @@ else:
                 )
             )
             fig.update_layout(
-                paper_bgcolor="rgba(19,22,41,0.9)",
-                plot_bgcolor="rgba(11,13,24,0.6)",
+                paper_bgcolor="rgba(19,22,41,0.95)",
+                plot_bgcolor="rgba(11,13,24,0.65)",
                 font={"color": "#94a3b8", "size": 11},
                 margin={"l": 10, "r": 10, "t": 10, "b": 10},
-                height=300,
+                height=230,
                 xaxis={"showgrid": False},
-                yaxis={"gridcolor": "rgba(148,163,184,0.1)"},
+                yaxis={"autorange": True, "gridcolor": "rgba(148,163,184,0.1)"},
             )
             st.plotly_chart(fig, use_container_width=True)
         else:
             st.info("No price history available.")
 
-    with conf_col:
-        st.markdown("**Research Confidence Dimensions (0–100)**")
-        if state.confidence:
-            dims = state.confidence.dimensions
-            fig_conf = go.Figure(
-                go.Bar(
-                    x=[d.name.replace("Evidence ", "").replace("Cross-Source ", "") for d in dims],
-                    y=[round((d.score / d.max_score) * 100, 1) for d in dims],
-                    text=[f"{d.score}/{d.max_score}" for d in dims],
-                    textposition="outside",
-                    marker={"color": "#38bdf8"},
-                )
+    # Vertical Capsule Bars for Research Confidence Dimensions
+    if state.confidence:
+        short_map = {
+            "Evidence Completeness": "Completeness",
+            "Source Quality": "Quality",
+            "Data Freshness": "Freshness",
+            "Cross-Source Agreement": "Agreement",
+            "Calculation Consistency": "Consistency",
+            "Contradiction Burden": "Clarity",
+        }
+        caps_html = ""
+        for d in state.confidence.dimensions:
+            pct = max(8, min(100, round((d.score / d.max_score) * 100)))
+            lbl = short_map.get(d.name, d.name)
+            caps_html += (
+                f'<div style="display:flex;flex-direction:column;align-items:center;text-align:center;">'
+                f'<div style="height:125px;width:26px;border-radius:9999px;background:#1b2038;padding:4px;display:flex;align-items:flex-end;">'
+                f'<div style="width:100%;height:{pct}%;border-radius:9999px;background:linear-gradient(180deg,#67e8f9 0%,#38bdf8 52%,#6366f1 100%);box-shadow:0 0 14px rgba(56,189,248,0.35);"></div>'
+                f'</div>'
+                f'<span style="margin-top:8px;font-size:12px;font-weight:500;color:#e2e8f0;">{lbl}</span>'
+                f'<span style="font-size:11px;color:#94a3b8;">{d.score}/{d.max_score}</span>'
+                f'</div>'
             )
-            fig_conf.update_layout(
-                paper_bgcolor="rgba(19,22,41,0.9)",
-                plot_bgcolor="rgba(11,13,24,0.6)",
-                font={"color": "#94a3b8", "size": 11},
-                margin={"l": 10, "r": 10, "t": 20, "b": 10},
-                height=300,
-                yaxis={"range": [0, 118], "gridcolor": "rgba(148,163,184,0.1)", "title": "%"},
-            )
-            st.plotly_chart(fig_conf, use_container_width=True)
+        st.markdown(
+            f'<div class="rd-card">'
+            f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">'
+            f'<span style="font-size:15px;font-weight:600;color:#fff;">Research Confidence Dimensions</span>'
+            f'<span style="font-size:20px;font-weight:700;color:#67e8f9;">{state.confidence.total_score:.1f} <span style="font-size:12px;color:#94a3b8;">/ 100</span></span>'
+            f'</div>'
+            f'<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:12px;">{caps_html}</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
 
     # Tabs
     t_over, t_fin, t_tech, t_news, t_comp, t_risk = st.tabs(
