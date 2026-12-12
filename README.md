@@ -13,7 +13,21 @@
 - **Persistence & Retrieval:** PostgreSQL + `pgvector`
 - **Cache:** Redis
 - **Deployment:** Docker & Docker Compose (`docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile`)
+```mermaid
+flowchart TD
+    User["User (Next.js / Streamlit UI)"] --> API["FastAPI Backend & Orchestrator (LangGraph)"]
+    API --> DataLayer["Data Layer (Yahoo Finance, News RSS/NewsAPI, SEC EDGAR)"]
+    DataLayer --> Cache["Redis Cache"]
+    API --> Specialists["Parallel Agents: Financial | News | Technical | Competitor"]
+    Specialists --> Evidence["Evidence Normalizer & Contradiction Engine"]
+    Evidence --> Debate["Bull Agent <-> Bear Agent -> Judge Agent"]
+    Debate --> Synthesis["Risk Agent -> Thesis Agent -> Confidence Scorer"]
+    Synthesis --> LLM["Replaceable LLM Layer (OpenAI / Deterministic Fallback)"]
+    Synthesis --> DB["PostgreSQL + pgvector (Research Memory)"]
+    Synthesis --> User
+```
 
+*Caption: System architecture showing the user interface, FastAPI/LangGraph orchestrator, external data sources, specialist agents, debate/synthesis pipeline, and PostgreSQL/Redis persistence.*
 ## Core Multi-Agent Pipeline
 
 1. **Orchestrator (`plan_and_fetch`)** — Parses company/ticker/horizon and retrieves live market, financial, news, and SEC EDGAR filing data.
@@ -109,7 +123,7 @@ Run locally:
 backend\.venv\Scripts\streamlit.exe run streamlit_app.py
 ```
 
-Deploy on [Streamlit Community Cloud](https://share.streamlit.io):
+Deploy on [Streamlit Community Cloud](https://research-desk-19.streamlit.app/):
 1. Connect repository `siddhanttiwari19/Research-Desk` (branch `main`).
 2. Set **Main file path** to `streamlit_app.py` (dependencies are read from `requirements.txt`).
 3. In **App Settings → Secrets**, add:
