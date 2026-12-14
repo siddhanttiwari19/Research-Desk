@@ -1,6 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pandas as pd
 import pytest
@@ -12,6 +12,10 @@ from app.agents.financial import FinancialAgent
 from app.agents.news import NewsAgent
 from app.agents.technical import TechnicalAgent
 from app.api.routes.research import get_research_service
+from app.data_sources.earnings_provider import (
+    fetch_alphavantage_next_earnings,
+    fetch_nse_next_earnings,
+)
 from app.data_sources.yfinance_provider import YahooFinanceProvider
 from app.graph.orchestrator import ResearchOrchestrator
 from app.llm.openai_client import NoOpLLMClient
@@ -51,18 +55,75 @@ async def test_earnings_calendar_agent_normal_and_missing() -> None:
     assert res_ok.findings[0].metric_value == "2027-01-29"
     assert "calendar" in res_ok.source_name
 
-    # Missing earnings date -> never fabricates
+    # Missing earnings date (and fallback returns None) -> never fabricates
     mkt_missing = MarketDataBundle(
         ticker="AAPL",
         next_earnings_date=None,
         source_name="Yahoo Finance (yfinance)",
         retrieved_at=now,
     )
-    res_missing = await agent.analyze(profile, mkt_missing)
+    with patch(
+        "app.agents.earnings_calendar.fetch_next_earnings_fallback",
+        new=AsyncMock(return_value=(None, None, None)),
+    ):
+        res_missing = await agent.analyze(profile, mkt_missing)
     assert res_missing.status == "unavailable"
     assert res_missing.next_earnings_date is None
     assert "next_earnings_date" in res_missing.missing_data
     assert res_missing.findings == []
+
+
+def test_yfinance_earnings_dates_dataframe_fallback() -> None:
+    past = datetime.now(UTC) - timedelta(days=30)
+    future = datetime.now(UTC) + timedelta(days=25)
+    df = pd.DataFrame({"EPS Estimate": [1.5, 1.6]}, index=[past, future])
+    dt, src = YahooFinanceProvider._extract_next_earnings_date({}, None, df)
+    assert dt is not None
+    assert dt.date() == future.date()
+    assert src == "Yahoo Finance (yfinance) (earnings_dates)"
+
+
+@pytest.mark.asyncio
+async def test_nse_and_alphavantage_earnings_fallbacks() -> None:
+    future_date = (datetime.now(UTC) + timedelta(days=15)).strftime("%d-%b-%Y")
+    nse_home = MagicMock(status_code=200)
+    nse_api = MagicMock(
+        status_code=200,
+        json=MagicMock(
+            return_value=[
+                {"purpose": "Board Meeting - Financial Results", "date": future_date},
+                {"purpose": "Dividend", "date": future_date},
+            ]
+        ),
+    )
+    mock_nse_http = AsyncMock()
+    mock_nse_http.__aenter__.return_value = mock_nse_http
+    mock_nse_http.get.side_effect = [nse_home, nse_api]
+
+    with patch("app.data_sources.earnings_provider.httpx.AsyncClient", return_value=mock_nse_http):
+        dt_nse, src_nse, url_nse = await fetch_nse_next_earnings("TCS.NS")
+    assert dt_nse is not None
+    assert src_nse == "NSE India Event Calendar"
+    assert url_nse is not None
+
+    av_date = (datetime.now(UTC) + timedelta(days=20)).strftime("%Y-%m-%d")
+    av_resp = MagicMock(
+        status_code=200,
+        text=f"symbol,name,reportDate,fiscalDateEnding,estimate,currency\nAAPL,Apple,{av_date},2026-12-31,2.1,USD\n",
+    )
+    mock_av_http = AsyncMock()
+    mock_av_http.__aenter__.return_value = mock_av_http
+    mock_av_http.get.return_value = av_resp
+
+    mock_settings = MagicMock(alpha_vantage_api_key="demo-key")
+    with (
+        patch("app.data_sources.earnings_provider.get_settings", return_value=mock_settings),
+        patch("app.data_sources.earnings_provider.httpx.AsyncClient", return_value=mock_av_http),
+    ):
+        dt_av, src_av, _ = await fetch_alphavantage_next_earnings("AAPL")
+    assert dt_av is not None
+    assert dt_av.strftime("%Y-%m-%d") == av_date
+    assert src_av == "Alpha Vantage (EARNINGS_CALENDAR)"
 
 
 def test_yfinance_extract_next_earnings_date_handles_malformed_inputs() -> None:

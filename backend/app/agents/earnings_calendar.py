@@ -2,6 +2,7 @@ from datetime import UTC
 
 from pydantic import BaseModel
 
+from app.data_sources.earnings_provider import fetch_next_earnings_fallback
 from app.llm.base import LLMClient
 from app.llm.factory import get_llm_client
 from app.schemas.agents import AgentFinding, EarningsCalendarResult
@@ -27,6 +28,13 @@ class EarningsCalendarAgent:
         raw_dt = market_data.next_earnings_date
         source_name = market_data.earnings_date_source or market_data.source_name
         source_url = market_data.source_url
+
+        if raw_dt is None:
+            fb_dt, fb_src, fb_url = await fetch_next_earnings_fallback(profile.ticker)
+            if fb_dt is not None:
+                raw_dt = fb_dt
+                source_name = fb_src or source_name
+                source_url = fb_url or source_url
 
         if raw_dt is None:
             return EarningsCalendarResult(

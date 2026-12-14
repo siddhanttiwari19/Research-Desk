@@ -64,9 +64,12 @@ class YahooFinanceProvider(CompanyLookupProvider, MarketDataProvider):
 
     @classmethod
     def _extract_next_earnings_date(
-        cls, info: dict[str, Any], calendar: Any
+        cls,
+        info: dict[str, Any],
+        calendar: Any,
+        earnings_dates: pd.DataFrame | None = None,
     ) -> tuple[datetime | None, str | None]:
-        """Safely parse next earnings date from yfinance calendar or info without fabricating."""
+        """Safely parse next earnings date from yfinance calendar, info, or earnings_dates."""
         candidates: list[tuple[Any, str]] = []
         if isinstance(calendar, dict):
             ed = calendar.get("Earnings Date")
@@ -92,6 +95,17 @@ class YahooFinanceProvider(CompanyLookupProvider, MarketDataProvider):
             parsed = cls._coerce_datetime(raw)
             if parsed is not None:
                 return parsed, src
+
+        if isinstance(earnings_dates, pd.DataFrame) and not earnings_dates.empty:
+            today = datetime.now(UTC).date()
+            future_dates: list[datetime] = []
+            for idx in earnings_dates.index:
+                parsed = cls._coerce_datetime(idx)
+                if parsed is not None and parsed.date() >= today:
+                    future_dates.append(parsed)
+            if future_dates:
+                return min(future_dates), f"{cls.SOURCE_NAME} (earnings_dates)"
+
         return None, None
 
     @staticmethod
@@ -283,11 +297,21 @@ class YahooFinanceProvider(CompanyLookupProvider, MarketDataProvider):
                 calendar = tk.calendar
             except Exception:  # noqa: BLE001
                 calendar = None
-            return info, hist, income_stmt, balance_sheet, cashflow, calendar
+            try:
+                earnings_dates = tk.get_earnings_dates(limit=8)
+            except Exception:  # noqa: BLE001
+                earnings_dates = None
+            return info, hist, income_stmt, balance_sheet, cashflow, calendar, earnings_dates
 
-        info, hist, income_stmt, balance_sheet, cashflow, calendar = await asyncio.to_thread(
-            _fetch_all
-        )
+        (
+            info,
+            hist,
+            income_stmt,
+            balance_sheet,
+            cashflow,
+            calendar,
+            earnings_dates,
+        ) = await asyncio.to_thread(_fetch_all)
         retrieved_at = datetime.now(UTC)
 
         chart_meta: dict[str, Any] = {}
@@ -317,7 +341,7 @@ class YahooFinanceProvider(CompanyLookupProvider, MarketDataProvider):
 
         currency = info.get("currency") or chart_meta.get("currency")
         next_earnings_date, earnings_date_source = self._extract_next_earnings_date(
-            info, calendar
+            info, calendar, earnings_dates
         )
         ttm_snapshot = FinancialStatementSnapshot(
             period="TTM / Latest Quote",
