@@ -136,6 +136,25 @@ class CompetitorAnalysisResult(BaseModel):
     llm_used: bool = False
 
 
+class EarningsSignalItem(BaseModel):
+    """Single provider signal checked for upcoming earnings date."""
+
+    source_name: str
+    earnings_date: str | None = None
+    is_estimated: bool = False
+    retrieved_at: str
+    source_url: str | None = None
+
+
+class PastEarningsItem(BaseModel):
+    """Historical reported earnings row."""
+
+    earnings_date: str
+    eps_estimate: float | None = None
+    reported_eps: float | None = None
+    surprise_pct: float | None = None
+
+
 class EarningsCalendarResult(BaseModel):
     """Structured output of EarningsCalendarAgent."""
 
@@ -144,6 +163,10 @@ class EarningsCalendarResult(BaseModel):
     status: Literal["available", "unavailable", "malformed"] = "unavailable"
     source_name: str
     source_url: str | None = None
+    eps_estimate: float | None = None
+    signals_checked: int = 0
+    provider_signals: list[EarningsSignalItem] = Field(default_factory=list)
+    past_earnings: list[PastEarningsItem] = Field(default_factory=list)
     summary: str
     findings: list[AgentFinding] = Field(default_factory=list)
     missing_data: list[str] = Field(default_factory=list)

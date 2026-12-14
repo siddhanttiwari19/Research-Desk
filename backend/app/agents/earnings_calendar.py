@@ -1,11 +1,15 @@
-from datetime import UTC
+from datetime import UTC, datetime
 
 from pydantic import BaseModel
 
 from app.data_sources.earnings_provider import fetch_next_earnings_fallback
 from app.llm.base import LLMClient
 from app.llm.factory import get_llm_client
-from app.schemas.agents import AgentFinding, EarningsCalendarResult
+from app.schemas.agents import (
+    AgentFinding,
+    EarningsCalendarResult,
+    EarningsSignalItem,
+)
 from app.schemas.data_layer import CompanyProfile, MarketDataBundle
 
 
@@ -29,12 +33,36 @@ class EarningsCalendarAgent:
         source_name = market_data.earnings_date_source or market_data.source_name
         source_url = market_data.source_url
 
+        ret_ts = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%SZ")
+        signals: list[EarningsSignalItem] = [
+            EarningsSignalItem(
+                source_name=market_data.earnings_date_source or market_data.source_name,
+                earnings_date=(
+                    market_data.next_earnings_date.strftime("%Y-%m-%d")
+                    if market_data.next_earnings_date
+                    else None
+                ),
+                is_estimated=bool(market_data.next_earnings_date),
+                retrieved_at=ret_ts,
+                source_url=source_url,
+            )
+        ]
+
         if raw_dt is None:
             fb_dt, fb_src, fb_url = await fetch_next_earnings_fallback(profile.ticker)
             if fb_dt is not None:
                 raw_dt = fb_dt
                 source_name = fb_src or source_name
                 source_url = fb_url or source_url
+                signals.append(
+                    EarningsSignalItem(
+                        source_name=source_name,
+                        earnings_date=fb_dt.strftime("%Y-%m-%d"),
+                        is_estimated=False,
+                        retrieved_at=ret_ts,
+                        source_url=source_url,
+                    )
+                )
 
         if raw_dt is None:
             return EarningsCalendarResult(
@@ -43,6 +71,8 @@ class EarningsCalendarAgent:
                 status="unavailable",
                 source_name=source_name,
                 source_url=source_url,
+                signals_checked=len(signals),
+                provider_signals=signals,
                 summary=(
                     f"No upcoming earnings date was reported for {profile.name} "
                     f"({profile.ticker}) by {source_name}."
@@ -107,6 +137,9 @@ class EarningsCalendarAgent:
             status="available",
             source_name=source_name,
             source_url=source_url,
+            eps_estimate=market_data.financials.eps_forward if market_data.financials else None,
+            signals_checked=len(signals),
+            provider_signals=signals,
             summary=summary,
             findings=[finding],
             missing_data=[],

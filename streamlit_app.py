@@ -221,18 +221,72 @@ else:
         "Judge Verdict",
         state.judge_verdict.stronger_side.upper() if state.judge_verdict else "—",
     )
+
+    # Earnings Intelligence Card
     if state.earnings_result:
-        if state.earnings_result.next_earnings_date:
-            ed_str = state.earnings_result.next_earnings_date.strftime("%Y-%m-%d")
-            st.caption(
-                f"Next Known Earnings Date: **{ed_str}** "
-                f"(Source: {state.earnings_result.source_name})"
-            )
-        else:
-            st.caption(
-                f"Next Known Earnings Date: **Unavailable** "
-                f"({state.earnings_result.source_name})"
-            )
+        er = state.earnings_result
+        ed_str = er.next_earnings_date.strftime("%Y-%m-%d") if er.next_earnings_date else "Unavailable"
+        win_str = f"{ed_str} → {ed_str}" if er.next_earnings_date else "N/A"
+        eps_str = f"{er.eps_estimate:.2f}" if er.eps_estimate is not None else "N/A"
+        sig_count = er.signals_checked or len(er.provider_signals) or 1
+        ret_str = state.created_at.strftime("%Y-%m-%d %H:%M:%SZ")
+        src_link = (
+            f'<a href="{er.source_url}" target="_blank" style="color:#67e8f9;text-decoration:none;">'
+            f"{er.source_name}</a>"
+            if er.source_url
+            else er.source_name
+        )
+        st.markdown(
+            f"""
+            <div class="rd-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <span style="font-size:15px;font-weight:600;color:#fff;">Earnings Intelligence</span>
+                  <span class="rd-badge">{er.status.upper()}</span>
+                </div>
+                <span style="font-size:11px;color:#94a3b8;">Source: {src_link} · Retrieved: {ret_str}</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px;">
+                <div class="rd-inset">
+                  <div style="font-size:11px;color:#94a3b8;">Next Known Earnings Date</div>
+                  <div style="font-size:15px;font-weight:600;color:#fff;margin-top:4px;">{ed_str}</div>
+                </div>
+                <div class="rd-inset">
+                  <div style="font-size:11px;color:#94a3b8;">Reporting Window</div>
+                  <div style="font-size:14px;font-weight:600;color:#e2e8f0;margin-top:4px;">{win_str}</div>
+                </div>
+                <div class="rd-inset">
+                  <div style="font-size:11px;color:#94a3b8;">Consensus EPS Estimate</div>
+                  <div style="font-size:15px;font-weight:600;color:#67e8f9;margin-top:4px;">{eps_str}</div>
+                </div>
+                <div class="rd-inset">
+                  <div style="font-size:11px;color:#94a3b8;">Signals Checked</div>
+                  <div style="font-size:14px;font-weight:600;color:#e2e8f0;margin-top:4px;">{sig_count} source(s)</div>
+                </div>
+              </div>
+              <div style="font-size:12px;color:#cbd5e1;">{er.summary}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if er.provider_signals or er.past_earnings:
+            with st.expander(
+                f"Inspect Earnings Source Signals ({len(er.provider_signals)}) "
+                f"& Past Reported Earnings ({len(er.past_earnings)})",
+                expanded=False,
+            ):
+                if er.provider_signals:
+                    st.markdown("**Provider Date Signals**")
+                    st.dataframe(
+                        [s.model_dump() for s in er.provider_signals],
+                        use_container_width=True,
+                    )
+                if er.past_earnings:
+                    st.markdown("**Recent Reported Earnings**")
+                    st.dataframe(
+                        [p.model_dump() for p in er.past_earnings],
+                        use_container_width=True,
+                    )
 
     # Top Bento Row: Reference-style Gradient Pill Bars + Price Trajectory
     total_ev = len(state.evidence)
